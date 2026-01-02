@@ -385,8 +385,34 @@ vector<Alignment> Sampler::alignment_pair(size_t read_length, size_t fragment_le
         n = nonce++;
         data += std::to_string(n);
         const string hash = sha1head(data, 16);
-        aln1.set_name(hash + "_1");
-        aln2.set_name(hash + "_2");
+
+        // Try to get a source path name.
+        // Prefer the original fragment so both mates share the same tag.
+        std::string src_path_name = fragment.path().name();
+        if (src_path_name.empty()) {
+            src_path_name = aln1.path().name();
+        }
+        if (src_path_name.empty()) {
+            src_path_name = aln2.path().name();
+        }
+
+        // Simple sanitize for readability/parsing.
+        auto sanitize = [](std::string s) {
+            for (auto& c : s) {
+                if (c == ' ' || c == '\t' || c == '\n' || c == '|' ) {
+                    c = '_';
+                }
+            }
+            return s;
+        };
+
+        std::string prefix;
+        if (!src_path_name.empty()) {
+            prefix = sanitize(src_path_name) + "-";
+        }
+
+        aln1.set_name(prefix + hash + "_1");
+        aln2.set_name(prefix + hash + "_2");
     }
     // set the appropriate flags for pairing
     aln1.mutable_fragment_next()->set_name(aln2.name());
@@ -464,6 +490,12 @@ Alignment Sampler::alignment_to_path(const string& source_path, size_t length) {
     // Simplify the alignment to merge redundant mappings. There are no deletions to get removed.
     aln = simplify(aln); 
     
+    // Ensure the alignment's Path has the source path name.
+    // Do this after simplify in case simplify reconstructs the path.
+    if (aln.path().name().empty()) {
+        aln.mutable_path()->set_name(source_path);
+    }
+
     { // name the alignment
         string data;
         aln.SerializeToString(&data);
